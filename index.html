@@ -1,0 +1,504 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>JJK: Ultimate AI Clash</title>
+    <style>
+        body { margin: 0; background: #000; color: #fff; font-family: 'Segoe UI', sans-serif; overflow: hidden; display: flex; justify-content: center; align-items: center; height: 100vh; }
+        #game-container { position: relative; box-shadow: 0 0 50px rgba(0, 100, 255, 0.4); }
+        canvas { display: block; background: #0a0a0a; border: 2px solid #444; }
+        .ui-layer { position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; display: flex; flex-direction: column; justify-content: center; align-items: center; }
+        .hidden { display: none !important; }
+        
+        #menu, #game-over { pointer-events: auto; background: rgba(0, 0, 0, 0.95); padding: 40px; border-radius: 20px; text-align: center; border: 2px solid #66ccff; max-width: 700px; box-shadow: 0 0 30px #000; }
+        h1 { font-size: 3.5rem; margin: 0; color: #fff; text-shadow: 0 0 20px #66ccff; letter-spacing: 5px; }
+        .btn { background: #fff; color: #000; border: none; padding: 15px 40px; font-size: 1.2rem; font-weight: bold; cursor: pointer; margin: 15px; border-radius: 50px; transition: 0.3s; box-shadow: 0 4px 15px rgba(255,255,255,0.2); }
+        .btn:hover { background: #66ccff; transform: translateY(-5px); box-shadow: 0 10px 20px rgba(102, 204, 255, 0.4); }
+        .controls-info { font-size: 0.85rem; color: #888; margin-top: 30px; display: flex; justify-content: space-around; width: 100%; }
+        .key { background: #222; padding: 3px 8px; border-radius: 5px; color: #66ccff; border: 1px solid #444; }
+
+        #mute-btn { position: absolute; top: 20px; right: 20px; background: rgba(0,0,0,0.8); border: 1px solid #66ccff; color: white; padding: 12px; border-radius: 50%; cursor: pointer; pointer-events: auto; z-index: 10; }
+        #ai-status { position: absolute; bottom: 20px; left: 20px; font-size: 0.9rem; color: #66ccff; font-style: italic; }
+        
+        /* Dialogue Box */
+        #dialogue-box { position: absolute; bottom: 50px; left: 50%; transform: translateX(-50%); width: 80%; background: rgba(0,0,0,0.9); border: 2px solid #fff; padding: 20px; display: none; pointer-events: auto; }
+        #speaker-name { font-weight: bold; font-size: 1.5rem; margin-bottom: 10px; }
+        #dialogue-text { font-size: 1.2rem; line-height: 1.4; }
+
+        /* Domain Cutscene Overlay */
+        #domain-overlay {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            background: #000; display: none; justify-content: center; align-items: center;
+            z-index: 100; flex-direction: column; opacity: 0; transition: opacity 0.3s;
+        }
+        #domain-overlay h2 { font-size: 5rem; margin: 0; text-transform: uppercase; letter-spacing: 10px; }
+    </style>
+</head>
+<body>
+
+<div id="game-container">
+    <canvas id="gameCanvas" width="1200" height="800"></canvas>
+    <button id="mute-btn" onclick="toggleMute()">🔊</button>
+    <div id="ai-status">AI System: Idle</div>
+    
+    <div id="domain-overlay">
+        <h2 id="domain-title">Domain Expansion</h2>
+        <p id="domain-sub" style="font-size: 1.5rem; color: #ccc;"></p>
+    </div>
+
+    <div class="ui-layer">
+        <div id="menu">
+            <h1>JJK: ULTIMATE CLASH</h1>
+            <p style="color: #66ccff; letter-spacing: 2px;">ADAPTATION & WORLD SLASH EDITION</p>
+            <div style="margin: 30px 0;">
+                <button class="btn" onclick="startGame('EASY')">VS BOT (EASY)</button>
+                <button class="btn" onclick="startGame('HARD')" style="border: 2px solid #ff4444;">VS BOT (HARD)</button>
+                <button class="btn" onclick="startGame('PVP')" style="background: #222; color: #fff;">PVP BATTLE</button>
+            </div>
+            <div class="controls-info">
+                <div><b>Gojo:</b> WASD | 1-4 | E(Heal)</div>
+                <div><b>Sukuna:</b> Arrows | J-I | O(Heal)</div>
+            </div>
+        </div>
+
+        <div id="dialogue-box">
+            <div id="speaker-name"></div>
+            <div id="dialogue-text"></div>
+            <p style="font-size: 0.8rem; color: #666; margin-top: 10px;">Click to continue...</p>
+        </div>
+
+        <div id="game-over" class="hidden">
+            <h2 id="winner-text" style="font-size: 3rem;">-</h2>
+            <p id="ai-outro" style="font-style: italic; color: #66ccff; margin: 20px; font-size: 1.2rem;"></p>
+            <button class="btn" onclick="location.reload()">REMATCH</button>
+            <button class="btn" onclick="returnToMenu()" style="background: #222; color: #fff;">MENU</button>
+        </div>
+    </div>
+</div>
+
+<script>
+const apiKey = ""; 
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+
+// --- Audio ---
+const bgMusic = new Audio('https://opengameart.org/sites/default/files/battleThemeA.mp3');
+bgMusic.loop = true;
+bgMusic.volume = 0.3;
+let isMuted = false;
+
+function toggleMute() {
+    isMuted = !isMuted;
+    bgMusic.muted = isMuted;
+    document.getElementById('mute-btn').innerText = isMuted ? '🔇' : '🔊';
+}
+
+// --- Constants ---
+const GAME_WIDTH = 1200;
+const GAME_HEIGHT = 800;
+let gameState = 'MENU';
+let gameMode = 'HARD';
+let p1, p2;
+let projectiles = [];
+let particles = [];
+let damageTexts = [];
+let domainEffect = { active: false, type: null, timer: 0 };
+let shake = 0;
+let adaptationLevel = 0; // 0 to 1 (1 means Gojo's damage is reduced by 50%)
+
+// --- AI Integration ---
+async function geminiCall(prompt, systemInstruction, isJson = false) {
+    document.getElementById('ai-status').innerText = "AI System: Thinking...";
+    const payload = {
+        contents: [{ parts: [{ text: prompt }] }],
+        systemInstruction: { parts: [{ text: systemInstruction }] }
+    };
+    if (isJson) payload.generationConfig = { responseMimeType: "application/json" };
+
+    for (let i = 0; i < 3; i++) {
+        try {
+            const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-09-2025:generateContent?key=${apiKey}`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
+            });
+            const data = await resp.json();
+            document.getElementById('ai-status').innerText = "AI System: Ready";
+            return data.candidates[0].content.parts[0].text;
+        } catch (e) {
+            await new Promise(r => setTimeout(r, 1000 * Math.pow(2, i)));
+        }
+    }
+    return null;
+}
+
+async function speak(text) {
+    try {
+        const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent?key=${apiKey}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                contents: [{ parts: [{ text }] }],
+                generationConfig: { 
+                    responseModalities: ["AUDIO"],
+                    speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: "Puck" } } }
+                }
+            })
+        });
+        const data = await resp.json();
+        const b64 = data.candidates[0].content.parts[0].inlineData.data;
+        const audio = new Audio("data:audio/wav;base64," + b64);
+        audio.play();
+    } catch(e) {}
+}
+
+// --- Combat Entities ---
+class Player {
+    constructor(x, y, type) {
+        this.x = x; this.y = y; this.type = type;
+        this.maxHp = 1500; this.hp = 1500;
+        this.radius = 35; this.speed = 6;
+        this.cd = { s1: 0, s2: 0, s3: 0, s4: 0, dom: 0, rct: 0 };
+        this.isDomainActive = false;
+        this.mahoragaWheelRotation = 0;
+    }
+
+    draw() {
+        ctx.save();
+        ctx.translate(this.x, this.y);
+        
+        // Aura Effect
+        const pulse = Math.sin(Date.now() / 200) * 10;
+        const grad = ctx.createRadialGradient(0,0, 20, 0,0, 50 + pulse);
+        grad.addColorStop(0, this.type === 'GOJO' ? 'rgba(102,204,255,0.5)' : 'rgba(255,68,68,0.5)');
+        grad.addColorStop(1, 'transparent');
+        ctx.fillStyle = grad;
+        ctx.beginPath(); ctx.arc(0,0, 70, 0, Math.PI*2); ctx.fill();
+
+        // Mahoraga Wheel for Sukuna
+        if (this.type === 'SUKUNA') {
+            this.mahoragaWheelRotation += 0.05 + (adaptationLevel * 0.1);
+            ctx.save();
+            ctx.rotate(this.mahoragaWheelRotation);
+            ctx.strokeStyle = '#fff'; ctx.lineWidth = 3;
+            ctx.beginPath(); ctx.arc(0, 0, 55, 0, Math.PI*2); ctx.stroke();
+            for(let i=0; i<8; i++) {
+                ctx.rotate(Math.PI/4);
+                ctx.beginPath(); ctx.moveTo(40, 0); ctx.lineTo(60, 0); ctx.stroke();
+            }
+            ctx.restore();
+        }
+
+        // Body
+        ctx.beginPath(); ctx.arc(0, 0, this.radius, 0, Math.PI*2);
+        ctx.fillStyle = this.type === 'GOJO' ? '#fff' : '#333';
+        ctx.fill();
+        ctx.strokeStyle = this.type === 'GOJO' ? '#66ccff' : '#ff4444'; 
+        ctx.lineWidth = 4; ctx.stroke();
+
+        // Eyes (Six Eyes / Sukuna)
+        ctx.fillStyle = this.type === 'GOJO' ? '#66ccff' : '#ff4444';
+        ctx.shadowBlur = 15; ctx.shadowColor = ctx.fillStyle;
+        ctx.beginPath(); ctx.arc(-12, -8, 6, 0, Math.PI*2); ctx.fill();
+        ctx.beginPath(); ctx.arc(12, -8, 6, 0, Math.PI*2); ctx.fill();
+        ctx.shadowBlur = 0;
+        
+        ctx.restore();
+
+        // HP UI
+        const barW = 100;
+        ctx.fillStyle = '#222'; ctx.fillRect(this.x - barW/2, this.y - 80, barW, 10);
+        const hpPerc = this.hp / this.maxHp;
+        ctx.fillStyle = hpPerc > 0.5 ? '#0f0' : (hpPerc > 0.2 ? '#ff0' : '#f00');
+        ctx.fillRect(this.x - barW/2, this.y - 80, barW * hpPerc, 10);
+        
+        if (this.type === 'SUKUNA' && adaptationLevel > 0) {
+            ctx.fillStyle = '#fff'; ctx.font = '12px Arial';
+            ctx.fillText(`ADAPTATION: ${Math.floor(adaptationLevel*100)}%`, this.x - 45, this.y - 90);
+        }
+    }
+
+    update(enemy) {
+        Object.keys(this.cd).forEach(k => { if(this.cd[k] > 0) this.cd[k]--; });
+        
+        // Mahoraga Adaptation Logic
+        if (this.type === 'SUKUNA' && this.hp < this.maxHp) {
+            adaptationLevel = Math.min(1.0, adaptationLevel + 0.0002);
+        }
+
+        if (this.type === 'GOJO') this.handleGojo(enemy);
+        else if (gameMode === 'PVP') this.handleSukuna(enemy);
+        else this.runAI(enemy);
+
+        this.x = Math.max(40, Math.min(GAME_WIDTH-40, this.x));
+        this.y = Math.max(40, Math.min(GAME_HEIGHT-40, this.y));
+    }
+
+    handleGojo(enemy) {
+        if (keys['KeyW']) this.y -= this.speed;
+        if (keys['KeyS']) this.y += this.speed;
+        if (keys['KeyA']) this.x -= this.speed;
+        if (keys['KeyD']) this.x += this.speed;
+
+        let angle = Math.atan2(enemy.y - this.y, enemy.x - this.x);
+        if (keys['Digit1'] && this.cd.s1 <= 0) this.shoot('BLUE', angle, 25);
+        if (keys['Digit2'] && this.cd.s2 <= 0) this.shoot('RED', angle, 60);
+        if (keys['Digit3'] && this.cd.s3 <= 0) { this.shoot('HOLLOW_PURPLE', angle, 250); shake = 25; }
+        if (keys['Digit4'] && this.cd.dom <= 0) triggerDomainCutscene('GOJO');
+        if (keys['KeyE'] && this.cd.rct <= 0) this.heal();
+    }
+
+    handleSukuna(enemy) {
+        if (keys['ArrowUp']) this.y -= this.speed;
+        if (keys['ArrowDown']) this.y += this.speed;
+        if (keys['ArrowLeft']) this.x -= this.speed;
+        if (keys['ArrowRight']) this.x += this.speed;
+
+        let angle = Math.atan2(enemy.y - this.y, enemy.x - this.x);
+        if (keys['KeyJ'] && this.cd.s1 <= 0) this.shoot('DISMANTLE', angle, 30);
+        if (keys['KeyK'] && this.cd.s2 <= 0) this.shoot('WORLD_SLASH', angle, 200);
+        if (keys['KeyI'] && this.cd.dom <= 0) triggerDomainCutscene('SUKUNA');
+        if (keys['KeyO'] && this.cd.rct <= 0) this.heal();
+    }
+
+    runAI(enemy) {
+        const d = Math.hypot(enemy.x - this.x, enemy.y - this.y);
+        if (d > 300) { this.x += (enemy.x-this.x)*0.02; this.y += (enemy.y-this.y)*0.02; }
+        if (Math.random() < 0.03 && this.cd.s1 <= 0) this.shoot('DISMANTLE', Math.atan2(enemy.y-this.y, enemy.x-this.x), 30);
+        if (this.hp < 700 && this.cd.rct <= 0) this.heal();
+        if (this.hp < 500 && this.cd.dom <= 0) triggerDomainCutscene('SUKUNA');
+        if (this.hp < 300 && this.cd.s2 <= 0) this.shoot('WORLD_SLASH', Math.atan2(enemy.y-this.y, enemy.x-this.x), 200);
+    }
+
+    shoot(type, angle, cd) {
+        projectiles.push(new Projectile(this.x, this.y, angle, type, this));
+        this.cd.s1 = cd;
+        // Effect flash
+        spawnParticles(this.x, this.y, this.type === 'GOJO' ? '#66ccff' : '#ff4444', 15);
+    }
+
+    heal() {
+        const healAmt = 350;
+        this.hp = Math.min(this.maxHp, this.hp + healAmt);
+        this.cd.rct = 700;
+        addDamageText(this.x, this.y, "ไสยเวทหมุนกลับ!", "#0f0");
+        spawnParticles(this.x, this.y, "#0f0", 25);
+    }
+}
+
+class Projectile {
+    constructor(x, y, angle, type, owner) {
+        this.x = x; this.y = y; this.angle = angle; this.type = type; this.owner = owner;
+        this.speed = (type === 'WORLD_SLASH' || type === 'HOLLOW_PURPLE') ? 20 : 16;
+        this.radius = (type === 'HOLLOW_PURPLE' || type === 'WORLD_SLASH') ? 25 : 12;
+        
+        let baseDmg = 80;
+        if (type === 'HOLLOW_PURPLE') baseDmg = 500;
+        if (type === 'WORLD_SLASH') baseDmg = 600;
+        if (type === 'RED') baseDmg = 150;
+
+        // Apply Adaptation if victim is Sukuna
+        if (owner.type === 'GOJO') {
+            this.dmg = baseDmg * (1 - (adaptationLevel * 0.6)); // Max 60% reduction
+        } else {
+            this.dmg = baseDmg;
+        }
+
+        this.color = (type === 'BLUE' || type === 'HOLLOW_PURPLE') ? '#66ccff' : '#ff4444';
+        if (type === 'HOLLOW_PURPLE') this.color = '#a020f0';
+        if (type === 'WORLD_SLASH') this.color = '#fff';
+    }
+    update() {
+        this.x += Math.cos(this.angle) * this.speed;
+        this.y += Math.sin(this.angle) * this.speed;
+    }
+    draw() {
+        ctx.save();
+        ctx.shadowBlur = 20; ctx.shadowColor = this.color;
+        ctx.fillStyle = this.color;
+        if (this.type === 'WORLD_SLASH') {
+            ctx.translate(this.x, this.y);
+            ctx.rotate(this.angle);
+            ctx.fillRect(-40, -2, 80, 4);
+            ctx.fillStyle = 'rgba(255,255,255,0.5)';
+            ctx.fillRect(-60, -10, 120, 20);
+        } else {
+            ctx.beginPath(); ctx.arc(this.x, this.y, this.radius, 0, Math.PI*2); ctx.fill();
+            if (this.type === 'HOLLOW_PURPLE') {
+                ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.stroke();
+            }
+        }
+        ctx.restore();
+    }
+}
+
+// --- Effects & UI ---
+function spawnParticles(x, y, col, count) {
+    for(let i=0; i<count; i++) {
+        particles.push({ x, y, vx: (Math.random()-0.5)*12, vy: (Math.random()-0.5)*12, life: 40, col, size: Math.random()*4 });
+    }
+}
+
+function addDamageText(x, y, txt, color) {
+    damageTexts.push({ x, y, txt, color, life: 60 });
+}
+
+function triggerDomainCutscene(char) {
+    const overlay = document.getElementById('domain-overlay');
+    const title = document.getElementById('domain-title');
+    const sub = document.getElementById('domain-sub');
+    
+    overlay.style.display = 'flex';
+    setTimeout(() => overlay.style.opacity = '1', 10);
+    
+    if (char === 'GOJO') {
+        title.innerText = "Unlimited Void";
+        title.style.color = "#66ccff";
+        sub.innerText = "พรมแดนไร้เขตจำกัด";
+        domainEffect = { active: true, type: 'VOID', timer: 400 };
+    } else {
+        title.innerText = "Malevolent Shrine";
+        title.style.color = "#ff4444";
+        sub.innerText = "อารามสงฆ์ชั่วร้าย";
+        domainEffect = { active: true, type: 'SHRINE', timer: 400 };
+    }
+    
+    shake = 30;
+    
+    geminiCall(`Describe the ${title.innerText} domain expansion in a very short, epic Thai sentence.`, "Battle Narrator").then(txt => {
+        if(txt) speak(txt);
+    });
+
+    setTimeout(() => {
+        overlay.style.opacity = '0';
+        setTimeout(() => overlay.style.display = 'none', 300);
+    }, 1500);
+}
+
+// --- Game Loop & Flow ---
+let keys = {};
+window.onkeydown = e => keys[e.code] = true;
+window.onkeyup = e => keys[e.code] = false;
+
+async function startGame(mode) {
+    gameMode = mode;
+    document.getElementById('menu').classList.add('hidden');
+    bgMusic.play().catch(()=>{});
+
+    p1 = new Player(200, 400, 'GOJO');
+    p2 = new Player(1000, 400, 'SUKUNA');
+    adaptationLevel = 0;
+    
+    const raw = await geminiCall("Create 3 lines of dialogue between Gojo and Sukuna. Format: { d: [{s:'Gojo', t:'...'}, {s:'Sukuna', t:'...'}] }", "JJK Writer", true);
+    if (raw) {
+        currentDialogs = JSON.parse(raw).d;
+        dialogIdx = 0;
+        showDialogue();
+    } else {
+        gameState = 'PLAYING';
+    }
+}
+
+function showDialogue() {
+    if (dialogIdx >= currentDialogs.length) {
+        document.getElementById('dialogue-box').style.display = 'none';
+        gameState = 'PLAYING';
+        return;
+    }
+    gameState = 'CUTSCENE';
+    const d = currentDialogs[dialogIdx];
+    document.getElementById('dialogue-box').style.display = 'block';
+    document.getElementById('speaker-name').innerText = d.s;
+    document.getElementById('speaker-name').style.color = d.s === 'Gojo' ? '#66ccff' : '#ff4444';
+    document.getElementById('dialogue-text').innerText = d.t;
+}
+
+document.getElementById('dialogue-box').onclick = () => {
+    dialogIdx++;
+    showDialogue();
+};
+
+function endGame(winner) {
+    gameState = 'GAMEOVER';
+    document.getElementById('game-over').classList.remove('hidden');
+    document.getElementById('winner-text').innerText = winner + " ผู้ชนะ!";
+    document.getElementById('winner-text').style.color = winner === 'GOJO' ? '#66ccff' : '#ff4444';
+    
+    geminiCall(`The battle between Gojo and Sukuna ended. ${winner} is the winner. Say a final legendary sentence in Thai.`, "Narrator").then(txt => {
+        document.getElementById('ai-outro').innerText = txt;
+        speak(txt);
+    });
+}
+
+function returnToMenu() { location.reload(); }
+
+function gameLoop() {
+    ctx.fillStyle = '#050505'; ctx.fillRect(0,0,1200,800);
+    
+    if (shake > 0) {
+        ctx.save();
+        ctx.translate((Math.random()-0.5)*shake, (Math.random()-0.5)*shake);
+        shake *= 0.92;
+    }
+
+    if (domainEffect.active) {
+        ctx.fillStyle = domainEffect.type === 'VOID' ? 'rgba(0, 0, 40, 0.5)' : 'rgba(40, 0, 0, 0.5)';
+        ctx.fillRect(0,0,1200,800);
+        // Passive damage/effects inside domain
+        if (domainEffect.type === 'SHRINE' && gameState === 'PLAYING') p1.hp -= 0.5;
+        if (domainEffect.type === 'VOID' && gameState === 'PLAYING') p2.speed = 2; else p2.speed = 6;
+        
+        domainEffect.timer--;
+        if(domainEffect.timer <= 0) {
+            domainEffect.active = false;
+            p2.speed = 6;
+        }
+    }
+
+    if (gameState === 'PLAYING') {
+        p1.update(p2); p2.update(p1);
+        
+        projectiles.forEach((p, i) => {
+            p.update();
+            let target = p.owner === p1 ? p2 : p1;
+            if (Math.hypot(p.x - target.x, p.y - target.y) < 55) {
+                target.hp -= p.dmg;
+                shake = p.dmg / 10;
+                addDamageText(target.x, target.y, `-${Math.floor(p.dmg)}`, p.color);
+                spawnParticles(p.x, p.y, p.color, 20);
+                projectiles.splice(i, 1);
+            }
+            if (p.x < -100 || p.x > 1300 || p.y < -100 || p.y > 900) projectiles.splice(i, 1);
+        });
+
+        particles.forEach((p, i) => {
+            p.x += p.vx; p.y += p.vy; p.life--;
+            if(p.life <= 0) particles.splice(i, 1);
+            ctx.fillStyle = p.col;
+            ctx.fillRect(p.x, p.y, p.size, p.size);
+        });
+
+        p1.draw(); p2.draw();
+        projectiles.forEach(p => p.draw());
+
+        damageTexts.forEach((d, i) => {
+            ctx.fillStyle = d.color;
+            ctx.font = 'bold 20px Arial';
+            ctx.fillText(d.txt, d.x, d.y - (60 - d.life));
+            d.life--;
+            if (d.life <= 0) damageTexts.splice(i, 1);
+        });
+
+        if (p1.hp <= 0) endGame('SUKUNA');
+        if (p2.hp <= 0) endGame('GOJO');
+    }
+
+    if (shake > 0) ctx.restore();
+    requestAnimationFrame(gameLoop);
+}
+
+gameLoop();
+</script>
+</body>
+</html>
